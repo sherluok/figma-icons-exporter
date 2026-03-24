@@ -12,15 +12,15 @@ pnpm run watch
 
 看到本目录下生成 `build` 目录即成功。然后前往 https://www.figma.com/downloads/ 下载 Figma 的桌面版应用：
 
-![](./docs/media/download-figma-desktop-app.png)
+![](./media/download-figma-desktop-app.png)
 
 安装并登陆后，随便打开一个设计文件，然后依次点击 `Figma > Plugins > Development > New plugin...`：
 
-![](./docs/media/import-from-manifest.png)
+![](./media/import-from-manifest.png)
 
 会弹出文件选择窗口，选择本目录下的 `manifest.json` 文件，确定即可。然后依次点击 `Figma > Plugins > Development`，如果选项中存在 `Icons Exporter` 即成功：
 
-![](./docs/media/import-success.png)
+![](./media/import-success.png)
 
 ## 如何使用
 

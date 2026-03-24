@@ -1,8 +1,8 @@
-import { openTunnel } from '^/base/rpc';
 import { useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider, useLoaderData } from 'react-router';
 import { Observable } from 'rxjs';
+import { openTunnel } from '../base/rpc';
 import { createLabelsGetter } from './i18n';
 import { ExportOptions, Language, MainProcessService, RenderProcessService } from './protocol';
 import { Button, Checkbox, SegmentedControl, SegmentedItem, Select, TextArea, TextInput } from './styled';

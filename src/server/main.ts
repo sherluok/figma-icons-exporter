@@ -3,8 +3,8 @@ import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, isAbsolute, normalize, resolve } from 'node:path';
 import { ReplaySubject } from 'rxjs';
-import { receiveExportedData, saveToFiles } from '../exports/node';
-import { ExportedData } from '../exports/zod';
+import { receiveExportedData, saveToFiles } from '../protocol/node';
+import { ExportedData } from '../protocol/zod';
 
 const exportedData$ = new ReplaySubject<ExportedData>();
 
@@ -13,26 +13,29 @@ createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Methods', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
 
-  const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
+  const url = new URL(req.url ?? '/', 'http://localhost');
 
-  if (pathname === '/api/figma-icons-exporter' && req.method === 'POST') {
+  if (url.pathname === '/api/figma-icons-exporter' && req.method === 'POST') {
     try {
-      const data = await receiveExportedData(req);
-      const filePathWithoutExtension = searchParams.get('filePathWithoutExtension');
+      const exportedData = await receiveExportedData(req);
+      exportedData$.next(exportedData);
+      let filePathWithoutExtension = url.searchParams.get('filePathWithoutExtension');
+      if (!filePathWithoutExtension) {
+        filePathWithoutExtension = resolve('autogen/product-icons');
+      }
       if (filePathWithoutExtension && isAbsolute(filePathWithoutExtension)) {
         console.log('Saving to %s', filePathWithoutExtension);
-        const generateTypeDefination = searchParams.get('generateTypeDefination') === 'true';
+        const generateTypeDefination = url.searchParams.get('generateTypeDefination') === 'true';
         console.log('[save]', { filePathWithoutExtension, generateTypeDefination });
         await mkdir(dirname(normalize(filePathWithoutExtension)), { recursive: true });
-        await saveToFiles(data, {
+        await saveToFiles(exportedData, {
           filePathWithoutExtension,
-          generateJsonFile: searchParams.has('generateJsonFile'),
-          generateJsonTypeScriptDeclarationFile: searchParams.has('generateJsonDeclarationFile'),
-          generateObjectDefinationFile: searchParams.has('generateIconDefinationsFile'),
-          generateReactElementFile: searchParams.has('generateReactElementsFile'),
-          generateReactComponentsFile: searchParams.has('generateReactComponentsFile'),
+          generateJsonFile: url.searchParams.has('generateJsonFile'),
+          generateJsonTypeScriptDeclarationFile: url.searchParams.has('generateJsonDeclarationFile'),
+          generateObjectDefinationFile: url.searchParams.has('generateIconDefinationsFile'),
+          generateReactElementFile: url.searchParams.has('generateReactElementsFile'),
+          generateReactComponentsFile: url.searchParams.has('generateReactComponentsFile'),
         });
-        exportedData$.next(data);
       } else {
         console.warn('No filePathWithoutExtension search params, not saving.');
       }
@@ -43,7 +46,7 @@ createServer(async (req, res) => {
     return;
   }
 
-  if (pathname === '/api/exported-data' && req.method === 'GET') {
+  if (url.pathname === '/api/exported-data' && req.method === 'GET') {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -59,21 +62,21 @@ createServer(async (req, res) => {
     return;
   }
 
-  if (pathname === '/ui.js' && req.method === 'GET') {
+  if (url.pathname === '/ui.js' && req.method === 'GET') {
     res.setHeader('Content-Type', 'text/javascript');
-    createReadStream(resolve('build/server/ui.js')).pipe(res);
+    createReadStream(resolve('out/server/ui.js')).pipe(res);
     return;
   }
 
-  if (pathname === '/ui.css' && req.method === 'GET') {
+  if (url.pathname === '/ui.css' && req.method === 'GET') {
     res.setHeader('Content-Type', 'text/css');
-    createReadStream(resolve('build/server/ui.css')).pipe(res);
+    createReadStream(resolve('out/server/ui.css')).pipe(res);
     return;
   }
 
-  if (pathname === '/' && req.method === 'GET' && req.headers.accept?.includes('text/html')) {
+  if (url.pathname === '/' && req.method === 'GET' && req.headers.accept?.includes('text/html')) {
     res.setHeader('Content-Type', 'text/html');
-    createReadStream(resolve('build/server/ui.html')).pipe(res);
+    createReadStream(resolve('out/server/ui.html')).pipe(res);
     return;
   }
 

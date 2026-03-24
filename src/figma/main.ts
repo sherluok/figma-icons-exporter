@@ -1,7 +1,7 @@
-import { findFrameNode, outlineStroke, parsePathData, stringifySolidPaint, unionByFillStyle } from '^/base/figma';
-import { normalizeWindingRule, stringifyPath, translatePath } from '^/base/path-data';
-import { openTunnel } from '^/base/rpc';
 import { Observable, Observer } from 'rxjs';
+import { findFrameNode, outlineStroke, parsePathData, stringifySolidPaint, unionByFillStyle } from '../base/figma';
+import { normalizeWindingRule, stringifyPath, translatePath } from '../base/path-data';
+import { openTunnel } from '../base/rpc';
 import { ExportLog, ExportOptions, Language, MainProcessService, Presets } from './protocol';
 
 console.clear();

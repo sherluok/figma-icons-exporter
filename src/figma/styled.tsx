@@ -1,5 +1,5 @@
-import { cx } from '^/base/css';
 import { ButtonHTMLAttributes, Children, createElement, HTMLAttributes, InputHTMLAttributes, ReactElement, ReactNode, TextareaHTMLAttributes } from 'react';
+import { cx } from '../base/css';
 import { button, checkbox, input, segmented, select } from './styled.css';
 
 type Merge<A, B> = Omit<A, keyof B> & B;

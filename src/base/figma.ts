@@ -23,21 +23,23 @@ export function getVariantOptions(component: ComponentSetNode, property: string)
 
 export function outlineStroke(frame: FrameNode) {
   for (const child of frame.children) {
-    switch (child.type) {
-      case 'LINE':
-      case 'POLYGON':
-      case 'RECTANGLE':
-      case 'ELLIPSE':
-      // case 'TEXT':
-      case 'VECTOR':
-        const outlined = child.outlineStroke();
-        if (outlined) {
-          frame.appendChild(outlined);
-          child.remove();
-        }
-        break;
-      default:
-        break;
+    if (child.visible) {
+      switch (child.type) {
+        case 'LINE':
+        case 'POLYGON':
+        case 'RECTANGLE':
+        case 'ELLIPSE':
+        // case 'TEXT':
+        case 'VECTOR':
+          const outlined = child.outlineStroke();
+          if (outlined) {
+            frame.appendChild(outlined);
+            child.remove();
+          }
+          break;
+        default:
+          break;
+      }
     }
   }
 }
@@ -46,7 +48,7 @@ export function unionByFillStyle(frame: FrameNode) {
   const solidPaints: Record<string, SolidPaint> = {};
   const groups = new MapSet<SolidPaint, SceneNode>();
   for (const child of frame.children) {
-    if (hasFills(child) && isSolidFill(child.fills)) {
+    if (child.visible && hasFills(child) && isSolidFill(child.fills)) {
       const solidPaint = child.fills[0];
       let id: string;
       if (solidPaint.boundVariables?.color) {

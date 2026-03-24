@@ -1,6 +1,6 @@
-import { ExportedData } from '^/exports/zod';
 import { writeFile } from 'node:fs/promises';
 import { IncomingMessage } from 'node:http';
+import { ExportedData } from './zod';
 
 export async function receiveExportedData(req: IncomingMessage): Promise<ExportedData> {
   const buffer = await new Promise<Buffer>((resolve, reject) => {
@@ -64,19 +64,26 @@ export async function saveToFiles(data: ExportedData, options: {
       '',
       'export type IconDefination = [width: number, height: number, paths: [d: string, opacity: number, fill: { hex: string } | { var: VarName }][]];',
       '',
-      ...Object.entries(data.icons).map(([name, icon]) => `export const ${toCamelCase(name)}: IconDefination = ${JSON.stringify(icon)};`),
+      ...Object.entries(data.icons).map(([name, icon]) => `export const ${toCamelCaseWithPrefix(name)}: IconDefination = ${JSON.stringify(icon)};`),
+      'export default {',
+      ...Object.keys(data.icons).map((name) => `  ${JSON.stringify(name)}: ${toCamelCaseWithPrefix(name)},`),
+      '}',
     ].join('\n'));
   }
 
   if (options.generateReactElementFile) {
     await writeFile(options.filePathWithoutExtension + '.tsx', [
-      ...Object.entries(data.icons).map(([name, [width, height, paths]]) => `export const ${toCamelCase(name)} = (\n  <svg viewBox="0 0 ${width} ${height}">\n${paths.map(([d, opacity, fill]) => `    <path d="${d}" fillOpacity="${opacity}" fill="${'hex' in fill ? fill.hex : `var(--${fill.var})`}" />`).join('\n')}\n  </svg>\n);`),
+      ...Object.entries(data.icons).map(([name, [width, height, paths]]) => `export const ${toCamelCaseWithPrefix(name)} = (\n  <svg viewBox="0 0 ${width} ${height}">\n${paths.map(([d, opacity, fill]) => `    <path d="${d}" fillOpacity="${opacity}" fill="${'hex' in fill ? fill.hex : `var(--${fill.var})`}" />`).join('\n')}\n  </svg>\n);`),
     ].join('\n\n'));
   }
 }
 
 function toCamelCase(target: string): string {
   // return target.replace(/[\s\-\_]+/, () => '');
-  const pascalCase = ('pt-' + target).split(/[\s\-\_]+/).filter(Boolean).map((s) => s.slice(0, 1).toUpperCase() + s.slice(1)).join('');
+  const pascalCase = target.split(/[\s\-\_]+/).filter(Boolean).map((s) => s.slice(0, 1).toUpperCase() + s.slice(1)).join('');
   return pascalCase.slice(0, 1).toLowerCase() + pascalCase.slice(1);
+}
+
+function toCamelCaseWithPrefix(target: string): string {
+  return toCamelCase('pt-' + target);
 }

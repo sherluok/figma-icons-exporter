@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Icon } from '../exports/react';
-import { ExportedData, Icons, Vars } from '../exports/zod';
+import { Icon } from '../protocol/react';
+import { ExportedData, Icons, Vars } from '../protocol/zod';
 import './ui.css';
 
 function MainPage() {

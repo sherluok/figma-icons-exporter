@@ -2,10 +2,11 @@
   "name": "Icons Exporter",
   "id": "1418115760882193138",
   "api": "1.0.0",
-  "main": "build/plugin/main.js",
-  "ui": "build/plugin/ui.html",
+  "main": "out/figma/main.js",
+  "ui": "out/figma/ui.html",
   "capabilities": [],
   "enableProposedApi": false,
+  "enablePrivatePluginApi": true,
   "documentAccess": "dynamic-page",
   "editorType": [
     "figma"
