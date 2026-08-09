@@ -1,6 +1,6 @@
-import { ButtonHTMLAttributes, Children, createElement, HTMLAttributes, InputHTMLAttributes, ReactElement, ReactNode, TextareaHTMLAttributes } from 'react';
-import { cx } from '../base/css';
-import { button, checkbox, input, segmented, select } from './styled.css';
+import { type ButtonHTMLAttributes, Children, createElement, type HTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { cx } from '../base/css.ts';
+import { button, checkbox, input, segmented, select } from './styled.css.ts';
 
 type Merge<A, B> = Omit<A, keyof B> & B;
 
@@ -118,7 +118,9 @@ export function TextArea(props: Merge<TextareaHTMLAttributes<HTMLTextAreaElement
   );
 }
 
-type SelectProps<T, V> = {
+type SelectValue = number | string;
+
+type SelectProps<T, V extends SelectValue> = {
   className?: string;
   disabled?: boolean;
   size?: 'small' | 'medium' | 'large';
@@ -131,9 +133,10 @@ type SelectProps<T, V> = {
   children(option: T, value: V): ReactNode;
 };
 
-export function Select<T, V>(props: Merge<HTMLAttributes<HTMLElement>, SelectProps<T, V>>) {
+export function Select<T, V extends SelectValue>(props: Merge<HTMLAttributes<HTMLElement>, SelectProps<T, V>>) {
   const { className, disabled = false, size = 'medium', placeholder, options, getValue, children, value, onChange, ...restProps } = props;
   const activeOption = typeof value !== 'undefined' ? options.find((it) => Object.is(getValue(it), value)) : undefined;
+  const nativeValue = typeof value === 'undefined' ? '' : String(value);
 
   return (
     <div
@@ -141,6 +144,27 @@ export function Select<T, V>(props: Merge<HTMLAttributes<HTMLElement>, SelectPro
       tabIndex={0}
       {...restProps}
     >
+      <select
+        className={select.native}
+        disabled={disabled}
+        value={nativeValue}
+        onChange={(event) => {
+          const selectedOption = options.find((option) => String(getValue(option)) === event.target.value);
+          if (selectedOption) {
+            onChange?.(getValue(selectedOption));
+          }
+        }}
+      >
+        {placeholder ? <option value=''>{placeholder}</option> : null}
+        {options.map((option) => {
+          const optionValue = getValue(option);
+          return (
+            <option key={String(optionValue)} value={String(optionValue)}>
+              {String(children(option, optionValue))}
+            </option>
+          );
+        })}
+      </select>
       {typeof activeOption === 'undefined' ? (
         <div className={select.placeholder}>
           {placeholder}

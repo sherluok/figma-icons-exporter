@@ -78,9 +78,9 @@ globalStyle('html', {
         [controlBackgroundHover]: 'oklch(96% 0% 0deg)',
         [controlBackgroundDisabled]: 'oklch(from white 36% c h)',
 
-        [controlBoxShadow]: 'inset 0 0 0 1px oklch(89% 0% 0deg)',
-        [controlBoxShadowHover]: 'inset 0 0 0 1px oklch(89% 0% 0deg)',
-        [controlBoxShadowDisabled]: 'inset 0 0 0 1px oklch(from white 48% c h)',
+        [controlBoxShadow]: '0 0 0 1px oklch(89% 0% 0deg)',
+        [controlBoxShadowHover]: '0 0 0 1px oklch(89% 0% 0deg)',
+        [controlBoxShadowDisabled]: '0 0 0 1px oklch(from white 48% c h)',
 
         [accentBackground]: 'oklch(62% 42% 250)',
         [accentBackgroundHover]: 'oklch(70% 42% 250)',
@@ -109,9 +109,9 @@ globalStyle('html', {
         [controlBackgroundHover]: 'oklch(from white 44% c h)',
         [controlBackgroundDisabled]: 'oklch(from white 36% c h)',
 
-        [controlBoxShadow]: 'inset 0 0 0 1px oklch(from white 48% c h)',
-        [controlBoxShadowHover]: 'inset 0 0 0 1px oklch(from white 52% c h)',
-        [controlBoxShadowDisabled]: 'inset 0 0 0 1px oklch(from white 48% c h)',
+        [controlBoxShadow]: '0 0 0 1px oklch(from white 48% c h)',
+        [controlBoxShadowHover]: '0 0 0 1px oklch(from white 52% c h)',
+        [controlBoxShadowDisabled]: '0 0 0 1px oklch(from white 48% c h)',
 
         [accentBackground]: 'oklch(62% 42% 250)',
         [accentBackgroundHover]: 'oklch(70% 42% 250)',
@@ -404,6 +404,7 @@ export const input = recipe({
 export const select = {
   container: recipe({
     base: {
+      position: 'relative',
       margin: 0,
       border: 'none',
       outline: 'none',
@@ -459,6 +460,17 @@ export const select = {
       },
     },
   }),
+  native: style({
+    position: 'absolute',
+    inset: 0,
+    margin: 0,
+    border: 'none',
+    outline: 'none',
+    width: '100%',
+    height: '100%',
+    opacity: 0,
+    cursor: 'pointer',
+  }),
   body: style({
     userSelect: 'none',
     font: `500 12px/16px ${bodyFontFamily}`,
@@ -502,8 +514,8 @@ export const segmented = {
       columnGap: 0,
       borderRadius: borderRadius,
       font: `500 12px/16px ${bodyFontFamily}`,
-      background: 'oklch(96% 0% 0deg)',
-      // boxShadow: `inset 0 0 0 1px oklch(from ${inputBackground} calc(l - .12) c h)`,
+      background: inputBackground,
+      boxShadow: inputBoxShadow,
       ':focus-visible': {
         outlineOffset: 1,
         outline: focusRing,
@@ -553,13 +565,8 @@ export const segmented = {
         },
         true: {
           color: primaryForeground,
-          // background: controlBackground,
-          // boxShadow: [
-          //   controlBoxShadow,
-          //   `0 0 0 1px oklch(from ${inputBackground} calc(l - .12) c h)`,
-          // ].join(','),
-          background: 'oklch(100% 0% 0deg)',
-          boxShadow: '0 0 0 1px oklch(89% 0% 0deg)',
+          background: controlBackground,
+          boxShadow: controlBoxShadow,
         },
       },
     },

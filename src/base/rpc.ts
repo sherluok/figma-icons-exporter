@@ -1,124 +1,228 @@
-import { Observable, Observer, Subject, Subscription } from 'rxjs';
-import { z } from 'zod';
+import { Observable, type Observer, Subject, Subscription } from 'rxjs';
 
-const RequestId = z.number().int().gte(1);
+type RequestMessage = {
+  id: number;
+  type: 'request';
+  method: string;
+  params: unknown[];
+};
 
-const RequestMessage = z.object({
-  id: RequestId,
-  type: z.literal('request'),
-  method: z.string(),
-  params: z.array(z.unknown()),
-});
+type ResponseMessage = {
+  id: number;
+  type: 'response';
+  method: string;
+  success: boolean;
+  body: unknown;
+};
 
-const ResponseMessage = z.object({
-  id: RequestId,
-  type: z.literal('response'),
-  method: z.string(),
-  success: z.boolean(),
-  body: z.unknown(),
-});
+type SubscribeMessage = {
+  id: number;
+  type: 'subscribe';
+  method: string;
+  params: unknown[];
+};
 
-const SubscribeMessage = z.object({
-  id: RequestId,
-  type: z.literal('subscribe'),
-  method: z.string(),
-  params: z.array(z.unknown()),
-});
+type UnsubscribeMessage = {
+  id: number;
+  type: 'unsubscribe';
+  method: string;
+};
 
-const UnsubscribeMessage = z.object({
-  id: RequestId,
-  type: z.literal('unsubscribe'),
-  method: z.string(),
-});
+type ObserverNextMessage = {
+  id: number;
+  type: 'observer.next';
+  method: string;
+  body: unknown;
+};
 
-const ObserverNextMessage = z.object({
-  id: RequestId,
-  type: z.literal('observer.next'),
-  method: z.string(),
-  body: z.unknown(),
-});
+type ObserverErrorMessage = {
+  id: number;
+  type: 'observer.error';
+  method: string;
+  body: unknown;
+};
 
-const ObserverErrorMessage = z.object({
-  id: RequestId,
-  type: z.literal('observer.error'),
-  method: z.string(),
-  body: z.unknown(),
-});
+type ObserverCompleteMessage = {
+  id: number;
+  type: 'observer.complete';
+  method: string;
+};
 
-const ObserverCompleteMessage = z.object({
-  id: RequestId,
-  type: z.literal('observer.complete'),
-  method: z.string(),
-});
-
-const ProtocolMessage = z.union([
-  RequestMessage,
-  ResponseMessage,
-  SubscribeMessage,
-  UnsubscribeMessage,
-  ObserverNextMessage,
-  ObserverErrorMessage,
-  ObserverCompleteMessage,
-]);
-
-export type ProtocolMessage = z.infer<typeof ProtocolMessage>;
+export type ProtocolMessage =
+  | RequestMessage
+  | ResponseMessage
+  | SubscribeMessage
+  | UnsubscribeMessage
+  | ObserverNextMessage
+  | ObserverErrorMessage
+  | ObserverCompleteMessage;
 
 export type ProtocolTunnel<Encoded> = {
   encode(message: ProtocolMessage): Encoded;
-  decode(encoded: Encoded): ProtocolMessage;
+  decode(encoded: Encoded): unknown;
   listen(): Observable<Encoded>;
   send(encoded: Encoded): void;
 };
 
+type PromiseResolvers<T> = {
+  promise: Promise<T>;
+  resolve(value: T | PromiseLike<T>): void;
+  reject(reason?: unknown): void;
+};
+
+type UnknownRecord = Record<string, unknown>;
+
+function createPromiseResolvers<T>(): PromiseResolvers<T> {
+  let resolvePromise!: (value: T | PromiseLike<T>) => void;
+  let rejectPromise!: (reason?: unknown) => void;
+
+  const promise = new Promise<T>((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+
+  return {
+    promise,
+    resolve: resolvePromise,
+    reject: rejectPromise,
+  };
+}
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null;
+}
+
+function isRequestId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+function isMessageBase(value: unknown): value is UnknownRecord & { id: number; type: string; method: string } {
+  return isRecord(value) && isRequestId(value.id) && typeof value.type === 'string' && typeof value.method === 'string';
+}
+
+function parseProtocolMessage(value: unknown): ProtocolMessage | undefined {
+  if (!isMessageBase(value)) {
+    return undefined;
+  }
+
+  switch (value.type) {
+    case 'request':
+    case 'subscribe':
+      if (!Array.isArray(value.params)) {
+        return undefined;
+      }
+      return {
+        id: value.id,
+        type: value.type,
+        method: value.method,
+        params: value.params,
+      };
+    case 'response':
+      if (typeof value.success !== 'boolean' || !('body' in value)) {
+        return undefined;
+      }
+      return {
+        id: value.id,
+        type: 'response',
+        method: value.method,
+        success: value.success,
+        body: value.body,
+      };
+    case 'unsubscribe':
+      return {
+        id: value.id,
+        type: 'unsubscribe',
+        method: value.method,
+      };
+    case 'observer.next':
+      if (!('body' in value)) {
+        return undefined;
+      }
+      return {
+        id: value.id,
+        type: 'observer.next',
+        method: value.method,
+        body: value.body,
+      };
+    case 'observer.error':
+      if (!('body' in value)) {
+        return undefined;
+      }
+      return {
+        id: value.id,
+        type: 'observer.error',
+        method: value.method,
+        body: value.body,
+      };
+    case 'observer.complete':
+      return {
+        id: value.id,
+        type: 'observer.complete',
+        method: value.method,
+      };
+    default:
+      return undefined;
+  }
+}
+
 export function openTunnel<T>(options: ProtocolTunnel<T>) {
   const input = {
-    requestMessage: new Subject<z.infer<typeof RequestMessage>>,
-    responseMessage: new Subject<z.infer<typeof ResponseMessage>>,
-    subscribeMessage: new Subject<z.infer<typeof SubscribeMessage>>,
-    unsubscribeMessage: new Subject<z.infer<typeof UnsubscribeMessage>>,
-    observerNextMessage: new Subject<z.infer<typeof ObserverNextMessage>>,
-    observerErrorMessage: new Subject<z.infer<typeof ObserverErrorMessage>>,
-    observerCompleteMessage: new Subject<z.infer<typeof ObserverCompleteMessage>>,
+    requestMessage: new Subject<RequestMessage>(),
+    responseMessage: new Subject<ResponseMessage>(),
+    subscribeMessage: new Subject<SubscribeMessage>(),
+    unsubscribeMessage: new Subject<UnsubscribeMessage>(),
+    observerNextMessage: new Subject<ObserverNextMessage>(),
+    observerErrorMessage: new Subject<ObserverErrorMessage>(),
+    observerCompleteMessage: new Subject<ObserverCompleteMessage>(),
   };
 
   const output = {
-    requestMessage: new Subject<z.infer<typeof RequestMessage>>,
-    responseMessage: new Subject<z.infer<typeof ResponseMessage>>,
-    subscribeMessage: new Subject<z.infer<typeof SubscribeMessage>>,
-    unsubscribeMessage: new Subject<z.infer<typeof UnsubscribeMessage>>,
-    observerNextMessage: new Subject<z.infer<typeof ObserverNextMessage>>,
-    observerErrorMessage: new Subject<z.infer<typeof ObserverErrorMessage>>,
-    observerCompleteMessage: new Subject<z.infer<typeof ObserverCompleteMessage>>,
+    requestMessage: new Subject<RequestMessage>(),
+    responseMessage: new Subject<ResponseMessage>(),
+    subscribeMessage: new Subject<SubscribeMessage>(),
+    unsubscribeMessage: new Subject<UnsubscribeMessage>(),
+    observerNextMessage: new Subject<ObserverNextMessage>(),
+    observerErrorMessage: new Subject<ObserverErrorMessage>(),
+    observerCompleteMessage: new Subject<ObserverCompleteMessage>(),
   };
 
-  const requestPromiseResolvers = new Map<number, PromiseWithResolvers<unknown>>();
+  const requestPromiseResolvers = new Map<number, PromiseResolvers<unknown>>();
   const subscribeSubscriptions = new Map<number, Subscription>();
   const observers = new Map<number, Observer<unknown>>();
 
   const subscriptions = [
-    // Receive message from remote
     options.listen().subscribe((encodedData) => {
       const decodedData = options.decode(encodedData);
-      const parseResult = ProtocolMessage.safeParse(decodedData);
-      if (parseResult.error) {
-        console.error(parseResult.error);
-      } else if (parseResult.data.type === 'request') {
-        input.requestMessage.next(parseResult.data);
-      } else if (parseResult.data.type === 'response') {
-        input.responseMessage.next(parseResult.data);
-      } else if (parseResult.data.type === 'subscribe') {
-        input.subscribeMessage.next(parseResult.data);
-      } else if (parseResult.data.type === 'unsubscribe') {
-        input.unsubscribeMessage.next(parseResult.data);
-      } else if (parseResult.data.type === 'observer.next') {
-        input.observerNextMessage.next(parseResult.data);
-      } else if (parseResult.data.type === 'observer.error') {
-        input.observerErrorMessage.next(parseResult.data);
-      } else if (parseResult.data.type === 'observer.complete') {
-        input.observerCompleteMessage.next(parseResult.data);
+      const protocolMessage = parseProtocolMessage(decodedData);
+      if (!protocolMessage) {
+        console.error('Invalid RPC message received:', decodedData);
+        return;
+      }
+
+      switch (protocolMessage.type) {
+        case 'request':
+          input.requestMessage.next(protocolMessage);
+          break;
+        case 'response':
+          input.responseMessage.next(protocolMessage);
+          break;
+        case 'subscribe':
+          input.subscribeMessage.next(protocolMessage);
+          break;
+        case 'unsubscribe':
+          input.unsubscribeMessage.next(protocolMessage);
+          break;
+        case 'observer.next':
+          input.observerNextMessage.next(protocolMessage);
+          break;
+        case 'observer.error':
+          input.observerErrorMessage.next(protocolMessage);
+          break;
+        case 'observer.complete':
+          input.observerCompleteMessage.next(protocolMessage);
+          break;
       }
     }),
-    // Send message to remote
     output.requestMessage.subscribe((message) => options.send(options.encode(message))),
     output.responseMessage.subscribe((message) => options.send(options.encode(message))),
     output.subscribeMessage.subscribe((message) => options.send(options.encode(message))),
@@ -126,10 +230,11 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
     output.observerNextMessage.subscribe((message) => options.send(options.encode(message))),
     output.observerErrorMessage.subscribe((message) => options.send(options.encode(message))),
     output.observerCompleteMessage.subscribe((message) => options.send(options.encode(message))),
-    // Handle response from remote
     input.responseMessage.subscribe((message) => {
       const resolvers = requestPromiseResolvers.get(message.id);
-      if (!resolvers) throw message;
+      if (!resolvers) {
+        throw message;
+      }
       if (message.success) {
         resolvers.resolve(message.body);
       } else {
@@ -139,23 +244,31 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
     }),
     input.unsubscribeMessage.subscribe((message) => {
       const subscription = subscribeSubscriptions.get(message.id);
-      if (!subscription) throw message;
+      if (!subscription) {
+        throw message;
+      }
       subscription.unsubscribe();
       subscribeSubscriptions.delete(message.id);
     }),
     input.observerNextMessage.subscribe((message) => {
       const observer = observers.get(message.id);
-      if (!observer) throw message;
+      if (!observer) {
+        throw message;
+      }
       observer.next(message.body);
     }),
     input.observerErrorMessage.subscribe((message) => {
       const observer = observers.get(message.id);
-      if (!observer) throw message;
+      if (!observer) {
+        throw message;
+      }
       observer.error(message.body);
     }),
     input.observerCompleteMessage.subscribe((message) => {
       const observer = observers.get(message.id);
-      if (!observer) throw message;
+      if (!observer) {
+        throw message;
+      }
       observer.complete();
     }),
   ];
@@ -164,16 +277,19 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
 
   return {
     close(): void {
-      subscriptions.forEach((it) => it.unsubscribe());
+      subscriptions.forEach((subscription) => subscription.unsubscribe());
     },
-    serve<T extends object = object>(service: T): void {
-      // Handle request from remote
+    serve<S extends object = object>(service: S): void {
       subscriptions.push(
         input.requestMessage.subscribe((message) => {
           const method = Reflect.get(service, message.method);
-          if (typeof method !== 'function') throw method;
+          if (typeof method !== 'function') {
+            throw method;
+          }
           const returnValue = Reflect.apply(method, service, message.params);
-          if (!(returnValue instanceof Promise)) throw returnValue;
+          if (!(returnValue instanceof Promise)) {
+            throw returnValue;
+          }
           returnValue.then((value) => {
             output.responseMessage.next({
               id: message.id,
@@ -182,21 +298,25 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
               success: true,
               body: value,
             });
-          }).catch((error) => {
+          }).catch((error: unknown) => {
             output.responseMessage.next({
               id: message.id,
               type: 'response',
               method: message.method,
-              success: true,
+              success: false,
               body: error,
             });
           });
         }),
         input.subscribeMessage.subscribe((message) => {
           const method = Reflect.get(service, message.method);
-          if (typeof method !== 'function') throw method;
+          if (typeof method !== 'function') {
+            throw method;
+          }
           const returnValue = Reflect.apply(method, service, message.params);
-          if (!(returnValue instanceof Observable)) throw returnValue;
+          if (!(returnValue instanceof Observable)) {
+            throw returnValue;
+          }
           const subscription = returnValue.subscribe({
             next(value) {
               options.send(options.encode({
@@ -226,14 +346,18 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
         }),
       );
     },
-    proxy<T>(): T {
-      return new Proxy({} as any, {
-        get(target, p: string, receiver) {
-          if (typeof p !== 'string') {
-            throw p;
+    proxy<S extends object>(): S {
+      return new Proxy({} as S, {
+        get(_target, propertyKey) {
+          if (typeof propertyKey !== 'string') {
+            throw propertyKey;
           }
+
+          const method = propertyKey;
           return (...args: unknown[]) => {
-            return new class extends Observable<unknown> implements Promise<unknown> {
+            class ObservablePromise extends Observable<unknown> implements Promise<unknown> {
+              private resolvers?: PromiseResolvers<unknown>;
+
               constructor() {
                 super((observer) => {
                   const requestId = ++autoIncreamentRequestId;
@@ -241,7 +365,7 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
                   output.subscribeMessage.next({
                     id: requestId,
                     type: 'subscribe',
-                    method: p,
+                    method,
                     params: args,
                   });
                   return () => {
@@ -249,46 +373,52 @@ export function openTunnel<T>(options: ProtocolTunnel<T>) {
                     output.unsubscribeMessage.next({
                       id: requestId,
                       type: 'unsubscribe',
-                      method: p,
+                      method,
                     });
                   };
                 });
               }
 
-              get [Symbol.toStringTag]() {
+              get [Symbol.toStringTag](): string {
                 return 'Observable+Promise';
               }
 
-              #resolvers?: PromiseWithResolvers<unknown>;
-
-              get #promise() {
-                if (!this.#resolvers) {
+              private get promise(): Promise<unknown> {
+                if (!this.resolvers) {
                   const requestId = ++autoIncreamentRequestId;
-                  this.#resolvers = Promise.withResolvers();
-                  requestPromiseResolvers.set(requestId, this.#resolvers);
-                  console.log('[RPC Promise Request] %d %s()', requestId, p, args);
+                  this.resolvers = createPromiseResolvers();
+                  requestPromiseResolvers.set(requestId, this.resolvers);
+                  console.log('[RPC Promise Request] %d %s()', requestId, method, args);
                   options.send(options.encode({
                     id: requestId,
                     type: 'request',
-                    method: p,
+                    method,
                     params: args,
                   }));
                 }
-                return this.#resolvers.promise;
+
+                return this.resolvers.promise;
               }
 
-              then(onfulfilled?: ((value: unknown) => unknown | PromiseLike<unknown>) | null | undefined, onrejected?: ((reason: any) => never | PromiseLike<never>) | null | undefined): Promise<any> {
-                return this.#promise.then(onfulfilled, onrejected);
+              then<TResult1 = unknown, TResult2 = never>(
+                onfulfilled?: ((value: unknown) => TResult1 | PromiseLike<TResult1>) | null,
+                onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+              ): Promise<TResult1 | TResult2> {
+                return this.promise.then(onfulfilled, onrejected);
               }
 
-              catch(onrejected?: ((reason: any) => unknown | PromiseLike<unknown>) | null | undefined): Promise<unknown> {
-                return this.#promise.catch(onrejected);
+              catch<TResult = never>(
+                onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null,
+              ): Promise<unknown | TResult> {
+                return this.promise.catch(onrejected);
               }
 
-              finally(onfinally?: (() => void) | null | undefined): Promise<unknown> {
-                return this.#promise.finally(onfinally);
+              finally(onfinally?: (() => void) | null): Promise<unknown> {
+                return this.promise.finally(onfinally ?? undefined);
               }
-            };
+            }
+
+            return new ObservablePromise();
           };
         },
       });

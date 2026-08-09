@@ -1,4 +1,4 @@
-import { calcPolygonArea, getCubicBezierPolyline, getPolygonBoundingBox, getQuadraticBezierPolyline, isPointInPolygon, Point } from './geometry';
+import { calcPolygonArea, getCubicBezierPolyline, getPolygonBoundingBox, getQuadraticBezierPolyline, isPointInPolygon, type Point } from './geometry.ts';
 
 export type PathCommand = [
   MoveToPathCommand,
@@ -15,11 +15,19 @@ export type SubPathInternalCommand = [
 ][number];
 
 export class SubPath {
+  moveToCommand: MoveToPathCommand;
+  internalCommands: SubPathInternalCommand[];
+  closeCommand: ClosePathCommand | null;
+
   constructor(
-    public moveToCommand: MoveToPathCommand,
-    public internalCommands: SubPathInternalCommand[],
-    public closeCommand: ClosePathCommand | null,
-  ) {}
+    moveToCommand: MoveToPathCommand,
+    internalCommands: SubPathInternalCommand[],
+    closeCommand: ClosePathCommand | null,
+  ) {
+    this.moveToCommand = moveToCommand;
+    this.internalCommands = internalCommands;
+    this.closeCommand = closeCommand;
+  }
 
   * [Symbol.iterator](): Generator<PathCommand> {
     yield this.moveToCommand;
@@ -39,11 +47,13 @@ export class SubPath {
  */
 export class MoveToPathCommand {
   public readonly type = 'M';
+  public x: number;
+  public y: number;
 
-  constructor(
-    public x: number,
-    public y: number,
-  ) { }
+  constructor(x: number, y: number) {
+    this.x = x;
+    this.y = y;
+  }
 
   toString() {
     return [this.type, this.x, this.y].join(' ');
@@ -69,11 +79,13 @@ export class MoveToPathCommand {
  */
 export class LineToPathCommand {
   public readonly type = 'L';
+  public x: number;
+  public y: number;
 
-  constructor(
-    public x: number,
-    public y: number,
-  ) { }
+  constructor(x: number, y: number) {
+    this.x = x;
+    this.y = y;
+  }
 
   toString() {
     return [this.type, this.x, this.y].join(' ');
@@ -99,13 +111,17 @@ export class LineToPathCommand {
  */
 export class QuadraticBezierPathCommand {
   public readonly type = 'Q';
+  public x1: number;
+  public y1: number;
+  public x: number;
+  public y: number;
 
-  constructor(
-    public x1: number,
-    public y1: number,
-    public x: number,
-    public y: number,
-  ) { }
+  constructor(x1: number, y1: number, x: number, y: number) {
+    this.x1 = x1;
+    this.y1 = y1;
+    this.x = x;
+    this.y = y;
+  }
 
   toString() {
     return [this.type, this.x1, this.y1, this.x, this.y].join(' ');
@@ -140,15 +156,21 @@ export class QuadraticBezierPathCommand {
  */
 export class CubicBezierPathCommand {
   public readonly type = 'C';
+  public x1: number;
+  public y1: number;
+  public x2: number;
+  public y2: number;
+  public x: number;
+  public y: number;
 
-  constructor(
-    public x1: number,
-    public y1: number,
-    public x2: number,
-    public y2: number,
-    public x: number,
-    public y: number,
-  ) { }
+  constructor(x1: number, y1: number, x2: number, y2: number, x: number, y: number) {
+    this.x1 = x1;
+    this.y1 = y1;
+    this.x2 = x2;
+    this.y2 = y2;
+    this.x = x;
+    this.y = y;
+  }
 
   toString() {
     return [this.type, this.x1, this.y1, this.x2, this.y2, this.x, this.y].join(' ');

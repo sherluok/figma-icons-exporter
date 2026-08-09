@@ -1,4 +1,4 @@
-import { Language } from './protocol';
+import type { Language } from './protocol.ts';
 
 export function createLabelsGetter(language: Language) {
   return new Proxy({} as Record<keyof typeof I18N_LABELS, string>, {

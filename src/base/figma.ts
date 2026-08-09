@@ -1,5 +1,5 @@
-import { MapSet } from './collection';
-import { ClosePathCommand, CubicBezierPathCommand, LineToPathCommand, MoveToPathCommand, PathCommand, QuadraticBezierPathCommand } from './path-data';
+import { MapSet } from './collection.ts';
+import { ClosePathCommand, CubicBezierPathCommand, LineToPathCommand, MoveToPathCommand, type PathCommand, QuadraticBezierPathCommand } from './path-data.ts';
 
 export function findFrameNode(frameNodeName: string, parent: ChildrenMixin = figma.currentPage): FrameNode | null {
   for (const node of parent.children) {
@@ -7,6 +7,29 @@ export function findFrameNode(frameNodeName: string, parent: ChildrenMixin = fig
       return node;
     }
   }
+  return null;
+}
+
+export function isFrameNode(node: BaseNode | null): node is FrameNode {
+  return node?.type === 'FRAME';
+}
+
+export async function findFrameNodeByIdOrName(options: {
+  nodeId?: string;
+  frameNodeName?: string;
+  parent?: ChildrenMixin;
+}): Promise<FrameNode | null> {
+  if (options.nodeId) {
+    const node = await figma.getNodeByIdAsync(options.nodeId);
+    if (isFrameNode(node)) {
+      return node;
+    }
+  }
+
+  if (options.frameNodeName) {
+    return findFrameNode(options.frameNodeName, options.parent);
+  }
+
   return null;
 }
 
@@ -80,7 +103,7 @@ export function isSolidFill(fills: readonly Paint[] | typeof figma.mixed): fills
   return Array.isArray(fills) && fills.length === 1 && fills[0].type === 'SOLID';
 }
 
-export function stringifySolidPaint(paint: SolidPaint, pathThrough = 0) {
+export function stringifySolidPaint(paint: SolidPaint, pathThrough = 0): string {
   const { color: { r, g, b }, opacity = 0 } = paint;
   return `#${[r, g, b, opacity * pathThrough].map((n) => Math.floor(n * 255).toString(16).padStart(2, '0')).join('')}`;
 }

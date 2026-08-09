@@ -1,27 +1,46 @@
-import { Observable, Observer } from 'rxjs';
-import { findFrameNode, outlineStroke, parsePathData, stringifySolidPaint, unionByFillStyle } from '../base/figma';
-import { normalizeWindingRule, stringifyPath, translatePath } from '../base/path-data';
-import { openTunnel } from '../base/rpc';
-import { ExportLog, ExportOptions, Language, MainProcessService, Presets } from './protocol';
+import { Observable, type Observer } from 'rxjs';
+import { default as figmaUiHtml } from 'virtual:inline-html';
+import { findFrameNodeByIdOrName, outlineStroke, parsePathData, stringifySolidPaint, unionByFillStyle } from '../base/figma.ts';
+import { normalizeWindingRule, stringifyPath, translatePath } from '../base/path-data.ts';
+import { openTunnel } from '../base/rpc.ts';
+import { parseLanguage, parsePresets } from './protocol.ts';
+import type { ExportLog, ExportOptions, Language, MainProcessService, Preset, Presets, SelectedNode } from './protocol.ts';
+
+type ExportedPath = {
+  d: string;
+  opacity: number;
+  fill: {
+    hex: string;
+  } | {
+    var: string;
+  };
+};
+
+type ExportedIcon = {
+  width: number;
+  height: number;
+  paths: ExportedPath[];
+};
+
+type FormattedIcon = {
+  name: string;
+  node: FrameNode;
+};
 
 console.clear();
 
-// https://www.figma.com/plugin-docs/api/properties/figma-showui/
-
-figma.showUI(__html__, {
+figma.showUI(figmaUiHtml, {
   width: 400,
   height: 720,
   themeColors: true,
 });
-
-// Create RPC tunnel, listen messages from ui.
 
 const tunnel = openTunnel({
   encode: (message) => message,
   decode: (encoded) => encoded,
   listen() {
     return new Observable((observer) => {
-      figma.ui.on('message', (pluginMessage) => {
+      figma.ui.on('message', (pluginMessage: unknown) => {
         observer.next(pluginMessage);
       });
     });
@@ -31,88 +50,247 @@ const tunnel = openTunnel({
   },
 });
 
-// Provide methods to resolve RPC call from ui.
+function createDefaultPresets(): Presets {
+  return {
+    selection: 0,
+    options: [{
+      id: 0,
+      name: 'Temporary',
+    }],
+  };
+}
+
+async function readPresets(): Promise<Presets> {
+  const storageValue = await figma.clientStorage.getAsync('presets');
+  return parsePresets(storageValue) ?? createDefaultPresets();
+}
+
+async function writePresets(presets: Presets): Promise<Presets> {
+  await figma.clientStorage.setAsync('presets', presets);
+  return presets;
+}
+
+function selectSingleFrameNode(): Promise<SelectedNode> {
+  return new Promise((resolve, reject) => {
+    figma.ui.hide();
+    figma.once('selectionchange', () => {
+      figma.ui.show();
+
+      if (figma.currentPage.selection.length !== 1) {
+        reject(new Error('The current selection must contain exactly one Frame node.'));
+        return;
+      }
+
+      const [node] = figma.currentPage.selection;
+      if (node.type !== 'FRAME') {
+        reject(new Error(`The selected node must be a Frame node, received "${node.type}".`));
+        return;
+      }
+
+      resolve({
+        id: node.id,
+        name: node.name,
+      });
+    });
+  });
+}
+
+function* collectSourceIcons(parent: FrameNode, observer: Observer<ExportLog>): Generator<FrameNode> {
+  for (const child of parent.children) {
+    if (child.name === '-') {
+      continue;
+    }
+
+    if (child.type !== 'FRAME') {
+      observer.next({ level: 'warn', message: `Skipped "${child.name}" because it is a "${child.type}" node.` });
+      continue;
+    }
+
+    if (child.name === '+') {
+      yield* collectSourceIcons(child, observer);
+      continue;
+    }
+
+    if (child.children.length === 0) {
+      observer.next({ level: 'warn', message: `Skipped "${child.name}" because it has no children.` });
+      continue;
+    }
+
+    yield child;
+  }
+}
+
+function createFormattingContextNode(sourceNode: FrameNode, sampleItemSize: number): FrameNode {
+  const formattingContextNodeName = 'Icon Formatted';
+  figma.currentPage.findOne((node) => node.type === 'FRAME' && node.name === formattingContextNodeName)?.remove();
+
+  const node = figma.createFrame();
+  node.name = formattingContextNodeName;
+  node.x = sourceNode.x + sourceNode.width + sampleItemSize;
+  node.y = sourceNode.y;
+  node.resize(sampleItemSize * 11, sampleItemSize * 11);
+  node.fills = [{ type: 'SOLID', color: { r: 0.25, g: 0.25, b: 0.25 } }];
+  node.layoutMode = 'HORIZONTAL';
+  node.layoutWrap = 'WRAP';
+  node.primaryAxisSizingMode = 'FIXED';
+  node.counterAxisSizingMode = 'AUTO';
+  node.itemSpacing = sampleItemSize;
+  node.counterAxisSpacing = sampleItemSize;
+  node.paddingTop = sampleItemSize;
+  node.paddingLeft = sampleItemSize;
+  node.paddingRight = sampleItemSize;
+  node.paddingBottom = sampleItemSize;
+  return node;
+}
+
+async function resolveOutputRootFrame(options: ExportOptions, sourceNode: FrameNode, formattingContextNode: FrameNode): Promise<FrameNode> {
+  const existingFrame = await findFrameNodeByIdOrName({
+    nodeId: options.figmaComponentNodeId,
+    frameNodeName: options.figmaComponentNodeName,
+  });
+  if (existingFrame) {
+    return existingFrame;
+  }
+
+  const outputFrame = figma.createFrame();
+  outputFrame.name = options.figmaComponentNodeName.trim() || `${sourceNode.name} Output`;
+  outputFrame.x = formattingContextNode.x + formattingContextNode.width + sourceNode.width;
+  outputFrame.y = sourceNode.y;
+  outputFrame.layoutMode = 'VERTICAL';
+  outputFrame.primaryAxisSizingMode = 'AUTO';
+  outputFrame.counterAxisSizingMode = 'AUTO';
+  outputFrame.itemSpacing = 16;
+  outputFrame.paddingTop = 16;
+  outputFrame.paddingRight = 16;
+  outputFrame.paddingBottom = 16;
+  outputFrame.paddingLeft = 16;
+  outputFrame.fills = [];
+  figma.currentPage.appendChild(outputFrame);
+  return outputFrame;
+}
+
+async function createFigmaComponentSet(options: ExportOptions, sourceNode: FrameNode, formattingContextNode: FrameNode, formattedIcons: FormattedIcon[], observer: Observer<ExportLog>): Promise<void> {
+  if (!options.createFigmaComponent || formattedIcons.length === 0) {
+    return;
+  }
+
+  const outputRootFrame = await resolveOutputRootFrame(options, sourceNode, formattingContextNode);
+  const exportCollectionName = `${sourceNode.name} Components`;
+
+  const existingExport = outputRootFrame.children.find((child) => child.name === exportCollectionName);
+  existingExport?.remove();
+
+  const componentContainer = figma.createFrame();
+  componentContainer.name = exportCollectionName;
+  componentContainer.layoutMode = 'HORIZONTAL';
+  componentContainer.layoutWrap = 'WRAP';
+  componentContainer.primaryAxisSizingMode = 'AUTO';
+  componentContainer.counterAxisSizingMode = 'AUTO';
+  componentContainer.itemSpacing = 16;
+  componentContainer.counterAxisSpacing = 16;
+  componentContainer.paddingTop = 16;
+  componentContainer.paddingRight = 16;
+  componentContainer.paddingBottom = 16;
+  componentContainer.paddingLeft = 16;
+  componentContainer.fills = [];
+  outputRootFrame.appendChild(componentContainer);
+
+  const components: ComponentNode[] = [];
+  for (const { name, node } of formattedIcons) {
+    componentContainer.appendChild(node);
+    node.name = `name=${name}`;
+    const component = figma.createComponentFromNode(node);
+    component.name = `name=${name}`;
+    components.push(component);
+  }
+
+  if (components.length === 1) {
+    components[0].name = formattedIcons[0].name;
+  } else {
+    const componentSet = figma.combineAsVariants(components, componentContainer);
+    componentSet.name = exportCollectionName;
+  }
+
+  observer.next({ level: 'info', message: `Created ${formattedIcons.length} Figma component variants in "${outputRootFrame.name}".` });
+}
+
+function buildHttpEndpoint(options: ExportOptions): string {
+  const [pathPart, searchPart = '', hashPart = ''] = options.httpServerEndpoint.split(/[\?\#]/);
+  const searchParams = searchPart.split('&').filter(Boolean);
+
+  if (options.generateJsonFile) {
+    searchParams.push('generateJsonFile');
+  }
+  if (options.generateJsonDeclarationFile) {
+    searchParams.push('generateJsonDeclarationFile');
+  }
+  if (options.generateIconDefinationsFile) {
+    searchParams.push('generateIconDefinationsFile');
+  }
+  if (options.generateReactElementsFile) {
+    searchParams.push('generateReactElementsFile');
+  }
+  if (options.generateReactComponentsFile) {
+    searchParams.push('generateReactComponentsFile');
+  }
+
+  const search = searchParams.join('&');
+  const hash = hashPart ? `#${hashPart}` : '';
+  return `${pathPart}${search ? `?${search}` : ''}${hash}`;
+}
 
 tunnel.serve<MainProcessService>({
-  async test() {
+  async test(): Promise<number> {
     return 1234;
   },
-  async getLanguage() {
+  async getLanguage(): Promise<Language> {
     const storageValue = await figma.clientStorage.getAsync('language');
-    const parseResult = Language.safeParse(storageValue);
-    return parseResult.success ? parseResult.data : 'en-US';
+    return parseLanguage(storageValue) ?? 'en-US';
   },
-  async setLanguage(value) {
+  async setLanguage(value: Language): Promise<void> {
     await figma.clientStorage.setAsync('language', value);
   },
-  async getPresets() {
-    const storageValue = await figma.clientStorage.getAsync('presets');
-    const parseResult = Presets.safeParse(storageValue);
-    return parseResult.success ? parseResult.data : {
-      selection: 0,
-      options: [{
-        id: 0,
-        name: 'Temporary',
-        sourceNode: undefined,
-        exportOptions: undefined,
-      }],
-    };
+  async getPresets(): Promise<Presets> {
+    return readPresets();
   },
-  async createPreset(data) {
-    const presets = await this.getPresets();
+  async createPreset(data: Preset): Promise<Presets> {
+    const presets = await readPresets();
     presets.options.push(data);
-    await figma.clientStorage.setAsync('presets', presets);
-    return presets;
+    presets.selection = data.id;
+    return writePresets(presets);
   },
-  async switchPreset(id) {
-    const presets = await this.getPresets();
+  async switchPreset(id: number): Promise<Presets> {
+    const presets = await readPresets();
     presets.selection = id;
-    await figma.clientStorage.setAsync('presets', presets);
-    return presets;
+    return writePresets(presets);
   },
-  async updatePreset(data) {
-    const presets = await this.getPresets();
-    const index = presets.options.findIndex((it) => it.id === data.id);
-    if (index !== -1) {
+  async updatePreset(data: Preset): Promise<Presets> {
+    const presets = await readPresets();
+    const index = presets.options.findIndex((option) => option.id === data.id);
+    if (index === -1) {
+      presets.options.push(data);
+    } else {
       presets.options.splice(index, 1, data);
     }
-    await figma.clientStorage.setAsync('presets', presets);
-    return presets;
+    presets.selection = data.id;
+    return writePresets(presets);
   },
-  async deletePreset(id) {
-    const presets = await this.getPresets();
-    const index = presets.options.findIndex((it) => it.id === id);
-    if (index !== -1) {
-      presets.options.splice(index, 1);
+  async deletePreset(id: number): Promise<Presets> {
+    const presets = await readPresets();
+    const nextOptions = presets.options.filter((option) => option.id !== id);
+    if (nextOptions.length === 0) {
+      return writePresets(createDefaultPresets());
     }
-    await figma.clientStorage.setAsync('presets', presets);
-    return presets;
+    presets.options = nextOptions;
+    if (!presets.options.some((option) => option.id === presets.selection)) {
+      presets.selection = presets.options[0].id;
+    }
+    return writePresets(presets);
   },
-  selectSourceNode() {
-    return new Promise((resolve, reject) => {
-      figma.ui.hide();
-      figma.on('selectionchange', () => {
-        if (figma.currentPage.selection.length === 1) {
-          const node = figma.currentPage.selection[0];
-          if (node.type === 'FRAME') {
-            figma.ui.show();
-            resolve({
-              id: node.id,
-              name: node.name,
-            });
-            return;
-          }
-          figma.ui.show();
-          reject('The node you select is not a Frame node!');
-          return;
-        }
-        figma.ui.show();
-        reject('The node you select is not a single node!');
-      });
-      return;
-    });
+  async selectFrameNode(): Promise<SelectedNode> {
+    return selectSingleFrameNode();
   },
-  export(options) {
+  export(options: ExportOptions): Observable<ExportLog> {
     return new Observable((observer) => {
       runExport(options, observer).catch((error) => {
         observer.error(error);
@@ -122,243 +300,171 @@ tunnel.serve<MainProcessService>({
 });
 
 async function runExport(options: ExportOptions, observer: Observer<ExportLog>): Promise<void> {
-  console.log(options);
-  // 1. Find source node by name or id.
-
-  const sourceNodeName = 'Icon';
-  const sourceNode = findFrameNode(sourceNodeName);
+  const sourceNode = await findFrameNodeByIdOrName({
+    nodeId: options.sourceNodeId,
+    frameNodeName: options.sourceNodeName,
+  });
 
   if (!sourceNode) {
-    observer.next({ level: 'error', message: `Cannot find Frame type node by name "${sourceNodeName}"!` });
-    observer.error('?');
+    const sourceNodeLabel = options.sourceNodeName || options.sourceNodeId || 'the configured source node';
+    observer.next({ level: 'error', message: `Cannot find source Frame node "${sourceNodeLabel}".` });
+    observer.error(new Error('Source Frame node not found.'));
     return;
   }
 
-  if (!sourceNode.children.length) {
-    observer.next({ level: 'error', message: `Source node "${sourceNodeName}" has no child!` });
-    observer.error('?');
+  if (sourceNode.children.length === 0) {
+    observer.next({ level: 'error', message: `Source node "${sourceNode.name}" has no children.` });
+    observer.error(new Error('Source Frame node has no children.'));
     return;
   }
 
-  function* collectSourceIcons(parent: FrameNode): Generator<FrameNode> {
-    for (const child of parent.children) {
-      if (child.name === '-') {
-        continue;
-      }
-      if (child.type !== 'FRAME') {
-        observer.next({ level: 'info', message: `Warning: Node ${child.name} is not a FrameNode but a ${child.type}!` });
-        continue;
-      }
-      if (child.name === '+') {
-        yield* collectSourceIcons(child);
-        continue;
-      }
-      if (child.children.length === 0) {
-        observer.next({ level: 'info', message: `Warning: FrameNode ${child.name} has no child!` });
-        continue;
-      }
-      yield child;
-    }
+  const sourceIcons = [...collectSourceIcons(sourceNode, observer)];
+  if (sourceIcons.length === 0) {
+    observer.next({ level: 'error', message: `Source node "${sourceNode.name}" does not contain exportable Frame icons.` });
+    observer.error(new Error('No exportable icons found.'));
+    return;
   }
 
-  const sourceIcons = [...collectSourceIcons(sourceNode)];
-
-  // 2. Create a temporary fromatting context node.
-
-  const formattingContextNodeName = 'Icon Formatted';
-  findFrameNode(formattingContextNodeName)?.remove();
-  const formattingContextNode = (() => {
-    const sampleItemSize = sourceIcons[0].width;
-
-    const node = figma.createFrame();
-    node.name = formattingContextNodeName;
-    node.x = sourceNode.x + sourceNode.width + sampleItemSize;
-    node.y = sourceNode.y;
-
-    node.resize(sampleItemSize * (10 + 1), sampleItemSize * (10 + 1));
-    node.fills = [{ type: 'SOLID', color: { r: .25, g: .25, b: .25 } }];
-    // https://www.figma.com/plugin-docs/api/properties/nodes-counteraxisspacing/
-    node.layoutMode = 'HORIZONTAL';
-    node.layoutWrap = 'WRAP';
-    node.primaryAxisSizingMode = 'FIXED'; // width fixed
-    node.counterAxisSizingMode = 'AUTO'; // height fit-content
-    node.itemSpacing = sampleItemSize; // column-gap
-    node.counterAxisSpacing = sampleItemSize; // row-gap
-    node.paddingTop = sampleItemSize;
-    node.paddingLeft = sampleItemSize;
-    node.paddingRight = sampleItemSize;
-    node.paddingBottom = sampleItemSize;
-    return node;
-  })();
-
-  // 3. Flatten and outline nodes, make svg only contain <path> elements.
-
-  const allLocalVariables = await figma.variables.getLocalVariablesAsync().then((vars) => Object.fromEntries(vars.map((it) => [it.id, it])));
-
-  type Path = {
-    d: string;
-    opacity: number;
-    fill: {
-      hex: string;
-    } | {
-      var: string;
-    };
-  };
-
-  type Icon = {
-    width: number;
-    height: number;
-    paths: Path[];
-  };
+  const formattingContextNode = createFormattingContextNode(sourceNode, sourceIcons[0].width);
+  const localVariables = await figma.variables.getLocalVariablesAsync();
+  const allLocalVariables = Object.fromEntries(localVariables.map((variable) => [variable.id, variable] as const));
 
   const exportedVars: Record<string, string> = {};
-  const exportedIcons: Record<string, Icon> = {};
+  const exportedIcons: Record<string, ExportedIcon> = {};
+  const formattedIcons: FormattedIcon[] = [];
+  try {
+    for (const icon of sourceIcons) {
+      const startTime = Date.now();
+      const clone = icon.clone();
 
-  for (const icon of sourceIcons) {
-    const startTime = Date.now();
-    const clone = icon.clone();
+      try {
+        clone.resize(icon.width, icon.height);
 
-    try {
-      clone.resize(icon.width, icon.height);
+        outlineStroke(clone);
+        unionByFillStyle(clone);
 
-      outlineStroke(clone);
-      unionByFillStyle(clone);
+        const paths: ExportedPath[] = [];
+        for (const element of [...clone.children]) {
+          if (element.type !== 'VECTOR') {
+            observer.next({ level: 'warn', message: `Removed "${clone.name}/${element.name}" because it is a "${element.type}" node.` });
+            element.remove();
+            continue;
+          }
 
-      const pathDatas: Path[] = [];
+          element.constraints = {
+            horizontal: 'SCALE',
+            vertical: 'SCALE',
+          };
 
-      for (const element of clone.children) {
-        if (element.type !== 'VECTOR') {
-          observer.next({ level: 'info', message: `Warning: ${clone.name}'s child ${element.name} is not a VectorNode but a ${element.type}!` });
-          element.remove();
-          continue;
-        }
+          const fills = element.fills;
+          if (typeof fills === 'symbol') {
+            observer.next({ level: 'warn', message: `Removed "${clone.name}/${element.name}" because it has mixed fills.` });
+            element.remove();
+            continue;
+          }
 
-        // https://www.figma.com/plugin-docs/api/Constraints/
-        element.constraints = {
-          horizontal: 'SCALE',
-          vertical: 'SCALE',
-        };
-
-        const opacity = clone.opacity * element.opacity;
-
-        let fill: { hex: string } | { var: string };
-        const fills = element.fills;
-        if (typeof fills === 'symbol') {
-          console.warn(`%s's child %s's fills not paints!`, clone.name, element.name, fills);
-        } else {
-          const visiblePaints = fills.filter((fill) => fill.visible);
+          const visiblePaints = fills.filter((paint): paint is SolidPaint => paint.visible !== false && paint.type === 'SOLID');
           if (visiblePaints.length !== 1) {
-            console.warn(`%s's child %s's fills not single!`, clone.name, element.name, visiblePaints);
-          } else {
-            const [paint] = visiblePaints;
-            if (paint.type !== 'SOLID') {
-              console.warn(`%s's child %s's fill not a solid paint!`, clone.name, element.name, paint.type, paint);
-              element.remove();
-              continue;
-            }
+            observer.next({ level: 'warn', message: `Removed "${clone.name}/${element.name}" because it does not have exactly one visible solid fill.` });
+            element.remove();
+            continue;
+          }
 
-            fill = {
-              hex: stringifySolidPaint(paint, 1),
-            };
+          const [paint] = visiblePaints;
+          let fill: ExportedPath['fill'] = {
+            hex: stringifySolidPaint(paint, 1),
+          };
 
-            if (paint.boundVariables?.color) {
-              const localVariable = allLocalVariables[paint.boundVariables.color.id];
+          if (paint.boundVariables?.color) {
+            const localVariable = allLocalVariables[paint.boundVariables.color.id];
+            if (localVariable) {
               exportedVars[localVariable.name] = fill.hex;
               fill = {
                 var: localVariable.name,
               };
             }
           }
+
+          const opacity = clone.opacity * element.opacity;
+          const offsetX = element.x;
+          const offsetY = element.y;
+          element.x = 0;
+          element.y = 0;
+
+          element.vectorPaths = element.vectorPaths
+            .filter((path: VectorPath) => path.windingRule !== 'NONE')
+            .map((path: VectorPath) => {
+              let commands = [...parsePathData(path.data)];
+              if (path.windingRule === 'EVENODD') {
+                commands = normalizeWindingRule(commands);
+              }
+
+              commands = translatePath(commands, offsetX, offsetY);
+              const d = stringifyPath(commands);
+              paths.push({ d, opacity, fill });
+
+              return {
+                windingRule: 'NONZERO',
+                data: d,
+              };
+            });
         }
 
-        const { x, y } = element;
-        element.x = 0;
-        element.y = 0;
-
-        // 3. Convert Even-odd rules to Non-zero rules, simplify <path> elements's attributes.
-
-        element.vectorPaths = element.vectorPaths.filter((path) => path.windingRule !== 'NONE').map((path) => {
-          let commands = [...parsePathData(path.data)];
-          if (path.windingRule === 'EVENODD') {
-            console.warn('EVENODD icon[ %s ] element[ %s ] %s', clone.name, element.name, 'Convert fill rule:', path.data);
-            commands = normalizeWindingRule(commands);
-          }
-          commands = translatePath(commands, x, y);
-          const d = stringifyPath(commands);
-          pathDatas.push({ d, opacity, fill });
-          return {
-            windingRule: 'NONZERO',
-            data: d,
-          };
+        clone.fills = [];
+        formattingContextNode.appendChild(clone);
+        formattedIcons.push({
+          name: icon.name,
+          node: clone,
         });
+
+        exportedIcons[icon.name] = {
+          width: icon.width,
+          height: icon.height,
+          paths,
+        };
+        observer.next({ level: 'info', message: `Processed "${icon.name}" in ${Date.now() - startTime}ms.` });
+      } catch (error) {
+        clone.remove();
+        console.error(error);
+        throw error;
       }
-
-      clone.fills = [];
-
-      formattingContextNode.appendChild(clone);
-
-      exportedIcons[icon.name] = {
-        width: icon.width,
-        height: icon.height,
-        paths: pathDatas,
-      };
-    } catch (error) {
-      clone.remove();
-      console.error(error);
-      throw error;
-    } finally {
-      console.log('[processing icon] %s %dms', icon.name, Date.now() - startTime);
     }
-  }
 
-  // 4. Create component.
+    await createFigmaComponentSet(options, sourceNode, formattingContextNode, formattedIcons, observer);
 
-  // 5. Send exported metadata to http server.
-  if (options.sendToHttpServer && options.httpServerEndpoint) {
-    console.log('Sending exported data to', options.httpServerEndpoint);
-    try {
-      // Figma plugin runtime dont have global URL object.
-      const [path, search = '', hash] = options.httpServerEndpoint.split(/[\?\#]/);
-      const searchParams = search.split('&');
-
-      if (options.generateJsonFile) {
-        searchParams.push('generateJsonFile');
-      }
-      if (options.generateJsonDeclarationFile) {
-        searchParams.push('generateJsonDeclarationFile');
-      }
-      if (options.generateIconDefinationsFile) {
-        searchParams.push('generateIconDefinationsFile');
-      }
-      if (options.generateReactElementsFile) {
-        searchParams.push('generateReactElementsFile');
-      }
-      if (options.generateReactComponentsFile) {
-        searchParams.push('generateReactComponentsFile');
-      }
-
-      const endpoint = [[path, searchParams.filter(Boolean).join('&')].filter(Boolean).join('?'), hash].filter(Boolean).join('#');
-
+    if (options.sendToHttpServer && options.httpServerEndpoint) {
+      const endpoint = buildHttpEndpoint(options);
       observer.next({ level: 'info', message: `Sending exported data to ${endpoint} ...` });
-      console.log('Sending exported data to', endpoint);
 
-      await fetch(endpoint, {
+      const response = await fetch(endpoint, {
         method: 'POST',
         body: JSON.stringify({
           vars: exportedVars,
-          icons: Object.fromEntries(Object.entries(exportedIcons).map(([name, icon]) => [name, [icon.width, icon.height, icon.paths.map((path) => [path.d, path.opacity, path.fill])]])),
+          icons: Object.fromEntries(
+            Object.entries(exportedIcons).map(([name, icon]) => {
+              return [
+                name,
+                [icon.width, icon.height, icon.paths.map((path) => [path.d, path.opacity, path.fill])],
+              ];
+            }),
+          ),
         }),
       });
-      observer.next({ level: 'info', message: `Sending ok.` });
-      console.log(`Sending ok.`);
-    } catch (error) {
-      observer.next({ level: 'info', message: `Sending failed!` });
-      console.error(error);
+
+      if (!response.ok) {
+        observer.next({ level: 'error', message: `Sending failed with status ${response.status}.` });
+        observer.error(new Error(`HTTP export failed with status ${response.status}.`));
+        return;
+      }
+
+      observer.next({ level: 'info', message: 'Sending finished.' });
+    }
+
+    observer.next({ level: 'info', message: 'Export finished.' });
+    observer.complete();
+  } finally {
+    if (formattingContextNode.parent) {
+      formattingContextNode.remove();
     }
   }
-
-  // 6. Clean up.
-
-  observer.next({ level: 'info', message: 'ojbk!' });
-  observer.complete();
 }

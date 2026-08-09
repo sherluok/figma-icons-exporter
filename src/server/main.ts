@@ -3,8 +3,9 @@ import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, isAbsolute, normalize, resolve } from 'node:path';
 import { ReplaySubject } from 'rxjs';
-import { receiveExportedData, saveToFiles } from '../protocol/node';
-import { ExportedData } from '../protocol/zod';
+import { default as uiHtml } from 'virtual:inline-html';
+import { receiveExportedData, saveToFiles } from '../protocol/node.ts';
+import { ExportedData } from '../protocol/zod.ts';
 
 const exportedData$ = new ReplaySubject<ExportedData>();
 
@@ -74,9 +75,15 @@ createServer(async (req, res) => {
     return;
   }
 
+  // if (url.pathname === '/' && req.method === 'GET' && req.headers.accept?.includes('text/html')) {
+  //   res.setHeader('Content-Type', 'text/html');
+  //   createReadStream(resolve('out/server/ui.html')).pipe(res);
+  //   return;
+  // }
   if (url.pathname === '/' && req.method === 'GET' && req.headers.accept?.includes('text/html')) {
     res.setHeader('Content-Type', 'text/html');
-    createReadStream(resolve('out/server/ui.html')).pipe(res);
+    res.write(uiHtml);
+    res.end();
     return;
   }
 

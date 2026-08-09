@@ -1,18 +1,13 @@
 {
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=11"
+  },
   "name": "figma-icons-exporter",
   "version": "0.1.20260325",
   "private": true,
-  "packageManager": "pnpm@10.33.0",
-  "engines": {
-    "node": ">=24",
-    "pnpm": ">=10"
-  },
-  "scripts": {
-    "test": "node --import tsx --test ./src/**/*.test.ts",
-    "watch": "node --import tsx ./scripts/watch.ts",
-    "build": "node --import tsx ./scripts/build.ts",
-    "serve": "node --watch ./out/server/main.js"
-  },
+  "type": "module",
   "exports": {
     ".": "./src/protocol/common.ts",
     "./dom": "./src/protocol/dom.ts",
@@ -20,29 +15,37 @@
     "./react": "./src/protocol/react.tsx",
     "./zod": "./src/protocol/zod.ts"
   },
+  "scripts": {
+    "typecheck": "tsc --build --watch --verbose --pretty",
+    "test": "node --import tsx --test ./src/**/*.test.ts",
+    "watch": "node --watch ./make.ts --watch",
+    "build": "node ./make.ts --build",
+    "serve": "node --watch ./out/server/main.js"
+  },
   "devDependencies": {
-    "@figma/plugin-typings": "1.123.0",
-    "@types/hast": "^3.0.4",
-    "@types/node": "^25.5.0",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.1.6",
+    "@figma/plugin-typings": "1.133.0",
+    "@types/hast": "^3.0.5",
+    "@types/node": "^26.2.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
     "@types/react-reconciler": "^0.33.0",
     "@vanilla-extract/esbuild-plugin": "^2.3.22",
-    "esbuild": "^0.27.4",
+    "commander": "^15.0.0",
+    "esbuild": "^0.28.1",
     "hast-util-from-html": "^2.0.3",
     "hast-util-to-html": "^9.0.5",
-    "tsx": "^4.20.1",
-    "typescript": "^5.8.3",
+    "tsx": "^4.23.11",
+    "typescript": "^7.0.2",
     "unist-util-visit": "^5.0.0"
   },
   "dependencies": {
-    "@vanilla-extract/css": "^1.19.1",
+    "@vanilla-extract/css": "^1.21.2",
     "@vanilla-extract/recipes": "^0.5.6",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
     "react-reconciler": "^0.33.0",
-    "react-router": "^7.13.1",
+    "react-router": "^8.3.0",
     "rxjs": "^7.8.2",
-    "zod": "^4.3.6"
+    "zod": "^4.4.3"
   }
 }

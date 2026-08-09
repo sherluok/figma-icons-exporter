@@ -1,5 +1,5 @@
 import { globalStyle, style } from '@vanilla-extract/css';
-import { bodyFontFamily, placeholderTextColor } from './styled.css';
+import { bodyFontFamily, placeholderTextColor } from './styled.css.ts';
 
 globalStyle('html', {
   fontFamily: bodyFontFamily,

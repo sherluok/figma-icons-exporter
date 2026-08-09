@@ -1,8 +1,8 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Icon } from '../protocol/react';
-import { ExportedData, Icons, Vars } from '../protocol/zod';
-import './ui.css';
+import { Icon } from '../protocol/react.tsx';
+import { ExportedData, Icons, Vars } from '../protocol/zod.ts';
+import './ui.css.ts';
 
 function MainPage() {
   const [vars, setVars] = useState<Vars>();
@@ -10,7 +10,7 @@ function MainPage() {
 
   const listRef = useRef<HTMLDivElement>(null);
 
-  const handleColorChange = (e: FormEvent<HTMLInputElement>) => {
+  const handleColorChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target instanceof HTMLInputElement) {
       const { name, value } = e.target;
       window.localStorage.setItem(name, value);

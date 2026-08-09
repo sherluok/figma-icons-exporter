@@ -1,13 +1,13 @@
 import { writeFile } from 'node:fs/promises';
 import { IncomingMessage } from 'node:http';
-import { ExportedData } from './zod';
+import { ExportedData } from './zod.ts';
 
 export async function receiveExportedData(req: IncomingMessage): Promise<ExportedData> {
   const buffer = await new Promise<Buffer>((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    req.on('data', (chunk) => chunks.push(chunk));
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.once('end', () => resolve(Buffer.concat(chunks)));
-    req.once('error', (error) => reject(error));
+    req.once('error', (error: Error) => reject(error));
   });
 
   const json = JSON.parse(buffer.toString('utf-8'));
@@ -73,7 +73,23 @@ export async function saveToFiles(data: ExportedData, options: {
 
   if (options.generateReactElementFile) {
     await writeFile(options.filePathWithoutExtension + '.tsx', [
-      ...Object.entries(data.icons).map(([name, [width, height, paths]]) => `export const ${toCamelCaseWithPrefix(name)} = (\n  <svg viewBox="0 0 ${width} ${height}">\n${paths.map(([d, opacity, fill]) => `    <path d="${d}" fillOpacity="${opacity}" fill="${'hex' in fill ? fill.hex : `var(--${fill.var})`}" />`).join('\n')}\n  </svg>\n);`),
+      ...Object.entries(data.icons).map(([name, [width, height, paths]]) => `export const ${toCamelCaseWithPrefix(name)} = (\n  <svg viewBox="0 0 ${width} ${height}">\n${paths.map(([d, opacity, fill]) => `    <path d=${JSON.stringify(d)} fillOpacity={${opacity}} fill=${toJsxStringLiteral('hex' in fill ? fill.hex : `var(--${fill.var})`)} />`).join('\n')}\n  </svg>\n);`),
+    ].join('\n\n'));
+  }
+
+  if (options.generateReactComponentsFile) {
+    await writeFile(options.filePathWithoutExtension + '.components.tsx', [
+      `import type { SVGProps } from 'react';`,
+      '',
+      ...Object.entries(data.icons).map(([name, [width, height, paths]]) => [
+        `export function ${toCamelCaseWithPrefix(name)}(props: SVGProps<SVGSVGElement>) {`,
+        `  return (`,
+        `    <svg viewBox="0 0 ${width} ${height}" {...props}>`,
+        ...paths.map(([d, opacity, fill]) => `      <path d=${JSON.stringify(d)} fillOpacity={${opacity}} fill=${toJsxStringLiteral('hex' in fill ? fill.hex : `var(--${fill.var})`)} />`),
+        `    </svg>`,
+        `  );`,
+        `}`,
+      ].join('\n')),
     ].join('\n\n'));
   }
 }
@@ -86,4 +102,8 @@ function toCamelCase(target: string): string {
 
 function toCamelCaseWithPrefix(target: string): string {
   return toCamelCase('pt-' + target);
+}
+
+function toJsxStringLiteral(value: string): string {
+  return `{${JSON.stringify(value)}}`;
 }

@@ -3,7 +3,6 @@
   "id": "1418115760882193138",
   "api": "1.0.0",
   "main": "out/figma/main.js",
-  "ui": "out/figma/ui.html",
   "capabilities": [],
   "enableProposedApi": false,
   "enablePrivatePluginApi": true,

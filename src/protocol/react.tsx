@@ -1,5 +1,5 @@
-import { createElement, Key, SVGAttributes } from 'react';
-import { Icon as SVG } from './zod';
+import { createElement, type Key, type SVGAttributes } from 'react';
+import { Icon as SVG } from './zod.ts';
 
 export type IconProps<K extends string> = {
   map: Record<K, SVG>;
